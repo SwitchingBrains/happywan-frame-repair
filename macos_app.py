@@ -43,7 +43,7 @@ def smoke_test(root, app):
         position = 0
         for index in range(97):
             if index % 4 != 2:
-                position = (position + 3) % width
+                position = (position + 8) % width
             row = bytes(220 if (x - position) % width < 18 else 28 for x in range(width))
             frames.extend(row * height)
             frames.extend(bytes([128]) * (width * height // 2))
