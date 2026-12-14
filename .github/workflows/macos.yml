@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [macos-arm64-release]
-    paths: [macos_app.py]
+    paths: [macos_app.py, .github/workflows/macos.yml]
 
 permissions:
   contents: read
@@ -49,10 +49,11 @@ jobs:
           set -euxo pipefail
           python -m pip install PyInstaller==6.12.0 tkinterdnd2==0.4.3
           python -m unittest -v
+          tkdnd=$(python -c 'from pathlib import Path; import tkinterdnd2; print(Path(tkinterdnd2.__file__).parent / "tkdnd" / "osx-arm64")')
           python -m PyInstaller --clean --noconfirm --windowed --onedir \
             --target-arch arm64 --name HappyWanFrameRepair \
             --osx-bundle-identifier com.switchingbrains.happywanframerepair \
-            --collect-data tkinterdnd2 \
+            --add-data "$tkdnd:tkinterdnd2/tkdnd/osx-arm64" \
             --add-binary "vendor/bin/ffmpeg:." --add-binary "vendor/bin/ffprobe:." \
             --add-data "vendor/FFmpeg-LICENSE.txt:." --add-data "THIRD-PARTY.md:." macos_app.py
           codesign --verify --deep --strict dist/HappyWanFrameRepair.app
@@ -63,9 +64,29 @@ jobs:
           mkdir -p release
           ditto -c -k --sequesterRsrc --keepParent dist/HappyWanFrameRepair.app release/HappyWanFrameRepair-macOS-arm64.zip
           cp vendor/sources/* release/
+          git archive --format=zip --output=release/HappyWanFrameRepair-macOS-build-source.zip HEAD
           (cd release && shasum -a 256 ./* > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
           name: HappyWanFrameRepair-macOS-arm64
           path: release/
           if-no-files-found: error
+
+  publish:
+    needs: package
+    if: github.ref == 'refs/heads/macos-arm64-release' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HappyWanFrameRepair-macOS-arm64
+          path: release
+      - name: Attach verified Apple Silicon build to v1.2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release
+          shasum -a 256 -c SHA256SUMS.txt
+          gh release upload v1.2 HappyWanFrameRepair-macOS-arm64.zip HappyWanFrameRepair-macOS-build-source.zip ffmpeg-7.1.1.tar.xz x264.tar.gz SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"
