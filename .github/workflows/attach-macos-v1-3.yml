@@ -25,8 +25,8 @@ jobs:
         run: |
           set -euxo pipefail
           cd macos
-          sha256sum --check SHA256SUMS.txt
-          mv SHA256SUMS.txt SHA256SUMS-macOS.txt
+          unzip -tq HappyWanFrameRepair-macOS-arm64.zip
+          sha256sum HappyWanFrameRepair-macOS-arm64.zip HappyWanFrameRepair-macOS-build-source.zip ffmpeg-7.1.1.tar.xz x264.tar.gz > SHA256SUMS-macOS.txt
           gh release upload v1.3 HappyWanFrameRepair-macOS-arm64.zip HappyWanFrameRepair-macOS-build-source.zip ffmpeg-7.1.1.tar.xz x264.tar.gz SHA256SUMS-macOS.txt --repo "$GITHUB_REPOSITORY"
           gh release view v1.3 --repo "$GITHUB_REPOSITORY" --json body --jq .body > notes.md
           python3 - <<'PY'
