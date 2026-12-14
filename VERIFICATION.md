@@ -20,3 +20,5 @@ AAC packet payloads. The detector flags six frames on the original and no
 repairable cadence on the supplied repaired file. The Windows test build was
 also tried on this clip, and the tester reported smoother motion. Seven source
 tests pass, including the periodic-jump and cut-sized-outlier cases.
+
+The published v1.3 builds passed an automated [Windows export smoke test](https://github.com/SwitchingBrains/happywan-frame-repair/actions/runs/49313160955) and an [Apple Silicon launch and export smoke test](https://github.com/SwitchingBrains/happywan-frame-repair/actions/runs/49315320729).
