@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   macos:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       MACOSX_DEPLOYMENT_TARGET: "12.0"
@@ -70,106 +70,12 @@ jobs:
           path: release/
           if-no-files-found: error
 
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          architecture: x64
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.24.12"
-          cache: false
-      - name: Repackage the verified Windows runtime
-        shell: bash
-        run: |
-          set -euxo pipefail
-          curl --fail --location --retry 3 https://github.com/SwitchingBrains/happywan-frame-repair/releases/download/v1.2/HappyWanFrameRepair-v1.2.exe -o previous.exe
-          python - <<'PY'
-          from hashlib import sha256
-          from io import BytesIO
-          from pathlib import Path
-          from shutil import copyfileobj
-          from zipfile import ZIP_DEFLATED, ZipFile
-
-          old = Path('previous.exe').read_bytes()
-          assert sha256(old).hexdigest() == 'e38ea61675b4137d6b5f158efbc4295a4c140706cb205209295edb6c98586104'
-          end = old.rfind(bytes.fromhex('504b0506'))
-          assert end >= 0
-          staging = Path('smoke-runtime')
-          staging.mkdir()
-          replacements = {'app.py', 'repair.py', 'THIRD-PARTY.md'}
-          with ZipFile(BytesIO(old[:end + 22])) as previous, ZipFile(
-              'launcher/payload.zip', 'w', ZIP_DEFLATED, compresslevel=3
-          ) as updated:
-              for entry in previous.infolist():
-                  name = entry.filename
-                  if name in replacements:
-                      updated.write(name, name)
-                  else:
-                      with previous.open(entry) as incoming, updated.open(name, 'w') as outgoing:
-                          copyfileobj(incoming, outgoing)
-          with ZipFile('launcher/payload.zip') as archive:
-              assert archive.testzip() is None
-              archive.extractall(staging)
-          PY
-          python -m unittest -v
-          mkdir -p release
-          cd launcher
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o ../release/HappyWanFrameRepair-v1.3.exe main.go
-      - name: Smoke-test the bundled Windows repair engine
-        shell: bash
-        run: |
-          set -euxo pipefail
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          import subprocess
-
-          runtime = Path('smoke-runtime').resolve()
-          ffmpeg = runtime / 'ffmpeg.exe'
-          clip = runtime / 'input.mp4'
-          output = runtime / 'output.mp4'
-          width, height = 96, 64
-          frames = bytearray()
-          position = 0
-          for index in range(97):
-              if index % 4 != 2:
-                  position = (position + 8) % width
-              row = bytes(220 if (x - position) % width < 18 else 28 for x in range(width))
-              frames.extend(row * height)
-              frames.extend(bytes([128]) * (width * height // 2))
-          subprocess.run([ffmpeg, '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'yuv420p',
-                          '-video_size', '96x64', '-framerate', '24', '-i', 'pipe:0',
-                          '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
-                          '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'libx264', '-qp', '0',
-                          '-c:a', 'aac', '-shortest', clip], input=frames, check=True)
-          result = subprocess.check_output(
-              [runtime / 'python.exe', runtime / 'repair.py', clip, '--crf', '10', '--output', output],
-              cwd=runtime, text=True, timeout=120,
-          )
-          print(result)
-          assert 'One-in-four repeat cadence detected' in result
-          for path in (clip, output):
-              streams = json.loads(subprocess.check_output(
-                  [runtime / 'ffprobe.exe', '-v', 'error', '-show_streams', '-of', 'json', path]
-              ))['streams']
-              assert streams[0]['nb_frames'] == '97' and streams[0]['avg_frame_rate'] == '24/1'
-              assert streams[1]['codec_type'] == 'audio'
-          PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: HappyWanFrameRepair-Windows-x64
-          path: release/HappyWanFrameRepair-v1.3.exe
-          if-no-files-found: error
-
   publish:
-    needs: [macos, windows]
+    needs: macos
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -181,6 +87,8 @@ jobs:
         with:
           name: HappyWanFrameRepair-Windows-x64
           path: release
+          github-token: ${{ github.token }}
+          run-id: 49313160955
       - name: Publish tested builds
         shell: bash
         run: |
@@ -205,4 +113,6 @@ jobs:
 
           Both builds passed an automated export smoke test. See the [third-party notices](https://github.com/SwitchingBrains/happywan-frame-repair/blob/main/THIRD-PARTY.md) for dependency sources and build provenance. Remaining assets are source or checksums.
           NOTES
-          gh release create v1.3 release/* --target b9625d5922d95aa5198e527af47e3a6a254b6264 --title "HappyWan Frame Repair v1.3" --notes-file notes.md --latest --repo "$GITHUB_REPOSITORY"
+          if ! gh release view v1.3 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create v1.3 release/* --target b9625d5922d95aa5198e527af47e3a6a254b6264 --title "HappyWan Frame Repair v1.3" --notes-file notes.md --latest --repo "$GITHUB_REPOSITORY"
+          fi
