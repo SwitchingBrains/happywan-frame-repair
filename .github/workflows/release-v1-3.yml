@@ -1,0 +1,208 @@
+name: Build, test, and publish v1.3
+
+on:
+  push:
+    branches: [release-v1.3]
+    paths: [.github/workflows/release-v1-3.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: arm64
+      - name: Build portable media tools
+        run: |
+          set -euxo pipefail
+          mkdir -p vendor/sources
+          prefix="$PWD/vendor"
+          curl -fL --retry 3 https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz -o vendor/sources/ffmpeg-7.1.1.tar.xz
+          x264rev=31e19f92f00c7003fa115047ce50978bc98c3a0d
+          curl -fL --retry 3 "https://code.videolan.org/videolan/x264/-/archive/$x264rev/x264-$x264rev.tar.gz" -o vendor/sources/x264.tar.gz
+          tar -xf vendor/sources/x264.tar.gz -C "$RUNNER_TEMP"
+          tar -xf vendor/sources/ffmpeg-7.1.1.tar.xz -C "$RUNNER_TEMP"
+          (
+            cd "$RUNNER_TEMP/x264-$x264rev"
+            ./configure --prefix="$prefix" --enable-static --disable-cli
+            make -j3
+            make install
+          )
+          (
+            cd "$RUNNER_TEMP/ffmpeg-7.1.1"
+            PKG_CONFIG_PATH="$prefix/lib/pkgconfig" ./configure --prefix="$prefix" --disable-ffplay --disable-doc --disable-debug --disable-autodetect --enable-gpl --enable-libx264
+            make -j3
+            make install
+            cp COPYING.GPLv2 "$prefix/FFmpeg-LICENSE.txt"
+          )
+      - name: Package application
+        run: |
+          set -euxo pipefail
+          python -m pip install PyInstaller==6.12.0 tkinterdnd2==0.4.3
+          python -m unittest -v
+          tkdnd=$(python -c 'from pathlib import Path; import tkinterdnd2; print(Path(tkinterdnd2.__file__).parent / "tkdnd" / "osx-arm64")')
+          python -m PyInstaller --clean --noconfirm --windowed --onedir \
+            --target-arch arm64 --name HappyWanFrameRepair \
+            --osx-bundle-identifier com.switchingbrains.happywanframerepair \
+            --add-data "$tkdnd:tkinterdnd2/tkdnd/osx-arm64" \
+            --add-binary "vendor/bin/ffmpeg:." --add-binary "vendor/bin/ffprobe:." \
+            --add-data "vendor/FFmpeg-LICENSE.txt:." --add-data "THIRD-PARTY.md:." macos_app.py
+          codesign --verify --deep --strict dist/HappyWanFrameRepair.app
+      - name: Smoke-test packaged app
+        run: dist/HappyWanFrameRepair.app/Contents/MacOS/HappyWanFrameRepair --smoke-test
+      - name: Archive release files
+        run: |
+          mkdir -p release
+          ditto -c -k --sequesterRsrc --keepParent dist/HappyWanFrameRepair.app release/HappyWanFrameRepair-macOS-arm64.zip
+          cp vendor/sources/* release/
+          git archive --format=zip --output=release/HappyWanFrameRepair-macOS-build-source.zip HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HappyWanFrameRepair-macOS-arm64
+          path: release/
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.12"
+          cache: false
+      - name: Repackage the verified Windows runtime
+        shell: bash
+        run: |
+          set -euxo pipefail
+          curl --fail --location --retry 3 https://github.com/SwitchingBrains/happywan-frame-repair/releases/download/v1.2/HappyWanFrameRepair-v1.2.exe -o previous.exe
+          python - <<'PY'
+          from hashlib import sha256
+          from io import BytesIO
+          from pathlib import Path
+          from shutil import copyfileobj
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          old = Path('previous.exe').read_bytes()
+          assert sha256(old).hexdigest() == 'e38ea61675b4137d6b5f158efbc4295a4c140706cb205209295edb6c98586104'
+          end = old.rfind(bytes.fromhex('504b0506'))
+          assert end >= 0
+          staging = Path('smoke-runtime')
+          staging.mkdir()
+          replacements = {'app.py', 'repair.py', 'THIRD-PARTY.md'}
+          with ZipFile(BytesIO(old[:end + 22])) as previous, ZipFile(
+              'launcher/payload.zip', 'w', ZIP_DEFLATED, compresslevel=3
+          ) as updated:
+              for entry in previous.infolist():
+                  name = entry.filename
+                  if name in replacements:
+                      updated.write(name, name)
+                  else:
+                      with previous.open(entry) as incoming, updated.open(name, 'w') as outgoing:
+                          copyfileobj(incoming, outgoing)
+          with ZipFile('launcher/payload.zip') as archive:
+              assert archive.testzip() is None
+              archive.extractall(staging)
+          PY
+          python -m unittest -v
+          mkdir -p release
+          cd launcher
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o ../release/HappyWanFrameRepair-v1.3.exe main.go
+      - name: Smoke-test the bundled Windows repair engine
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import subprocess
+
+          runtime = Path('smoke-runtime').resolve()
+          ffmpeg = runtime / 'ffmpeg.exe'
+          clip = runtime / 'input.mp4'
+          output = runtime / 'output.mp4'
+          width, height = 96, 64
+          frames = bytearray()
+          position = 0
+          for index in range(97):
+              if index % 4 != 2:
+                  position = (position + 8) % width
+              row = bytes(220 if (x - position) % width < 18 else 28 for x in range(width))
+              frames.extend(row * height)
+              frames.extend(bytes([128]) * (width * height // 2))
+          subprocess.run([ffmpeg, '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'yuv420p',
+                          '-video_size', '96x64', '-framerate', '24', '-i', 'pipe:0',
+                          '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+                          '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'libx264', '-qp', '0',
+                          '-c:a', 'aac', '-shortest', clip], input=frames, check=True)
+          result = subprocess.check_output(
+              [runtime / 'python.exe', runtime / 'repair.py', clip, '--crf', '10', '--output', output],
+              cwd=runtime, text=True, timeout=120,
+          )
+          print(result)
+          assert 'One-in-four repeat cadence detected' in result
+          for path in (clip, output):
+              streams = json.loads(subprocess.check_output(
+                  [runtime / 'ffprobe.exe', '-v', 'error', '-show_streams', '-of', 'json', path]
+              ))['streams']
+              assert streams[0]['nb_frames'] == '97' and streams[0]['avg_frame_rate'] == '24/1'
+              assert streams[1]['codec_type'] == 'audio'
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HappyWanFrameRepair-Windows-x64
+          path: release/HappyWanFrameRepair-v1.3.exe
+          if-no-files-found: error
+
+  publish:
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HappyWanFrameRepair-macOS-arm64
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: HappyWanFrameRepair-Windows-x64
+          path: release
+      - name: Publish tested builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/74e4393595 -o release/ffmpeg-9.1-windows-upstream-source.tar.gz
+          (cd release && sha256sum ./* > SHA256SUMS.txt)
+          cat > notes.md <<'NOTES'
+          HappyWan Frame Repair reduces playback stutter while preserving your 24 fps timeline and audio timing.
+
+          ## Download the app
+
+          - [Windows x64 portable EXE](https://github.com/SwitchingBrains/happywan-frame-repair/releases/download/v1.3/HappyWanFrameRepair-v1.3.exe)
+          - [Apple Silicon Mac app ZIP](https://github.com/SwitchingBrains/happywan-frame-repair/releases/download/v1.3/HappyWanFrameRepair-macOS-arm64.zip)
+
+          FFmpeg is bundled. On Windows, open the EXE. On Mac, unzip and open the app. The Mac app is ad-hoc signed and has not been notarized by Apple.
+
+          ## What's new
+
+          - Detects recurring once-per-second motion jumps as well as the existing one-in-four repeat cadence.
+          - **Export quality** offers Standard (CRF 16) and High (CRF 10). High uses less compression and makes larger files.
+          - [Watch the six-second canal comparison](https://github.com/SwitchingBrains/happywan-frame-repair/blob/main/examples/canal-before-after.mp4). It shows a repair that replaces six of 145 frames.
+
+          Both builds passed an automated export smoke test. See the [third-party notices](https://github.com/SwitchingBrains/happywan-frame-repair/blob/main/THIRD-PARTY.md) for dependency sources and build provenance. Remaining assets are source or checksums.
+          NOTES
+          gh release create v1.3 release/* --target b9625d5922d95aa5198e527af47e3a6a254b6264 --title "HappyWan Frame Repair v1.3" --notes-file notes.md --latest --repo "$GITHUB_REPOSITORY"
