@@ -1,0 +1,42 @@
+name: Attach tested Apple Silicon app to v1.3
+
+on:
+  push:
+    branches: [release-v1.3]
+    paths: [.github/workflows/attach-macos-v1-3.yml]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish-mac:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HappyWanFrameRepair-macOS-arm64
+          path: macos
+          github-token: ${{ github.token }}
+          run-id: 49315320729
+      - name: Verify and attach the Mac package
+        run: |
+          set -euxo pipefail
+          cd macos
+          sha256sum --check SHA256SUMS.txt
+          mv SHA256SUMS.txt SHA256SUMS-macOS.txt
+          gh release upload v1.3 HappyWanFrameRepair-macOS-arm64.zip HappyWanFrameRepair-macOS-build-source.zip ffmpeg-7.1.1.tar.xz x264.tar.gz SHA256SUMS-macOS.txt --repo "$GITHUB_REPOSITORY"
+          gh release view v1.3 --repo "$GITHUB_REPOSITORY" --json body --jq .body > notes.md
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('notes.md')
+          old = p.read_text()
+          s = old.replace('Apple Silicon Mac v1.2 ZIP', 'Apple Silicon Mac v1.3 ZIP')
+          s = s.replace('/download/v1.2/HappyWanFrameRepair-macOS-arm64.zip', '/download/v1.3/HappyWanFrameRepair-macOS-arm64.zip')
+          s = s.replace('Mac v1.3 is pending an Apple Silicon runner and smoke test.', 'The Apple Silicon app passed an automated launch and export test on GitHub Actions. It is ad-hoc signed and has not been notarized by Apple.')
+          s = s.replace("What's new in Windows v1.3", "What's new in v1.3")
+          p.write_text(s)
+          PY
+          gh release edit v1.3 --notes-file notes.md --repo "$GITHUB_REPOSITORY"
