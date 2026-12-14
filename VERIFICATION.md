@@ -10,3 +10,13 @@
 The dialogue export preserved the 97-frame timestamp grid, 4.042-second video duration, and identical AAC packet payloads. Low, Medium, and High each selected 24 frames in the dialogue clip. The action clip selected 139, 242, and 266 respectively.
 
 Manual Finder drag-and-drop, visual playback on macOS, and Premiere import remain unverified. A motion-interpolated export can still show artifacts, especially in fast action.
+
+
+## Motion-jump detector and export quality
+
+The original canal example contains six periodic jumps. The repaired example
+keeps 145 frames at 24 fps, the 6.042-second video duration, and identical
+AAC packet payloads. The detector flags six frames on the original and no
+repairable cadence on the supplied repaired file. The Windows test build was
+also tried on this clip, and the tester reported smoother motion. Seven source
+tests pass, including the periodic-jump and cut-sized-outlier cases.

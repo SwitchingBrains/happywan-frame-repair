@@ -11,13 +11,19 @@ HappyWan Frame Repair reduces playback stutter in 24 fps HappyWan videos by repl
 
 The Windows EXE runs directly. On Mac, unzip the archive and open the app. The Mac build has an ad-hoc signature and has not been notarized by Apple. Both bundles include FFmpeg and the required runtime. See the [release page](https://github.com/SwitchingBrains/happywan-frame-repair/releases/tag/v1.2) for build sources and checksums.
 
+## Before and after
+
+[Watch or download the six-second canal comparison](https://github.com/SwitchingBrains/happywan-frame-repair/blob/main/examples/canal-before-after.mp4). The original is on the left and the repaired clip is on the right. Watch the café windows around the one- and five-second marks. The Windows test build replaced six of 145 frames while preserving the original 24 fps timeline and audio.
+
+This example uses the motion-jump detector in the current source. The v1.2 downloads above include the one-in-four repeat repair.
+
 ## Repair a clip
 
 1. Drop a HappyWan MP4 onto the app or select it with **Browse**.
 2. Start with **Medium**. The app shows how many frames it selected for repair.
 3. Click **Repair at 24 fps**. The repaired file saves beside the source unless you choose another folder.
 
-The detector supports constant 24 fps, even-dimension, 8-bit 4:2:0 footage with a clear one-in-four cadence. Higher strength can introduce smearing or warping in fast motion. Review the export around cuts and overlapping objects.
+The source build supports constant 24 fps, even-dimension, 8-bit 4:2:0 footage. It can repair a clear one-in-four repeat cadence or recurring once-per-second jumps. **Repair strength** controls the repeat repair selection. **Export quality** controls H.264 compression separately. Standard uses CRF 16 and High uses CRF 10. Higher repair strength can introduce smearing or warping in fast motion. Review the export around cuts and overlapping objects.
 
 ## Build from source
 

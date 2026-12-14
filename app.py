@@ -10,7 +10,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from repair import STRENGTHS, Cancelled, Runner, analyse, repair
+from repair import EXPORT_QUALITIES, STRENGTHS, Cancelled, Runner, analyse, repair
 
 
 def install_drop(root, receive):
@@ -86,7 +86,7 @@ class App:
         self.closing = False
         self.events = queue.SimpleQueue()
         root.title('HappyWan Frame Repair')
-        root.minsize(580, 490)
+        root.minsize(580, 520)
         root.protocol('WM_DELETE_WINDOW', self.close)
         panel = ttk.Frame(root, padding=24)
         panel.pack(fill='both', expand=True)
@@ -107,6 +107,16 @@ class App:
             self.strength_buttons.append(button)
         ttk.Label(panel, text='Higher repair strength can reduce picture quality, especially in fast motion.',
                   wraplength=515).pack(anchor='w', pady=(0, 8))
+        quality_row = ttk.Frame(panel)
+        quality_row.pack(fill='x', pady=(0, 10))
+        ttk.Label(quality_row, text='Export quality').pack(side='left', padx=(0, 8))
+        self.quality = tk.StringVar(value='Standard')
+        self.quality_picker = ttk.Combobox(quality_row, textvariable=self.quality,
+                                           values=list(EXPORT_QUALITIES), state='readonly',
+                                           width=12)
+        self.quality_picker.pack(side='left')
+        ttk.Label(quality_row, text='High uses less compression and makes larger files.').pack(
+            side='left', padx=(8, 0))
         destination = ttk.Frame(panel)
         destination.pack(fill='x', pady=(0, 10))
         self.output_label = tk.StringVar(value='Output: Same folder as source')
@@ -142,6 +152,7 @@ class App:
     def update_buttons(self):
         busy = self.runner is not None
         self.browse.configure(state='disabled' if busy else 'normal')
+        self.quality_picker.configure(state='disabled' if busy else 'readonly')
         self.choose_output.configure(state='normal' if self.source and not busy else 'disabled')
         self.reset_output.configure(state='normal' if self.output_directory and not busy else 'disabled')
         self.stop.configure(state='normal' if busy else 'disabled')
@@ -189,6 +200,7 @@ class App:
 
     def save(self):
         strength = self.strength.get()
+        crf = EXPORT_QUALITIES[self.quality.get()]
         _, observed, eligible = self.result['choices'][strength]
         selected = {**self.result, 'eligible': eligible}
         folder = self.output_directory or self.source.parent
@@ -200,7 +212,7 @@ class App:
             suffix += 1
 
         def export(runner, progress):
-            repair(runner, self.source, target, selected, progress)
+            repair(runner, self.source, target, selected, progress, crf=crf)
             return target, len(eligible), len(observed) - len(eligible)
 
         self.start('repair', export)
@@ -238,8 +250,7 @@ class App:
                 self.result = value
                 video = value['video']
                 seconds = float(video.get('duration', len(value['times']) / float(value['fps'] or 24)))
-                cadence = ('One-in-four cadence detected' if value['phase'] is not None
-                           else 'No confirmed repeat cadence')
+                cadence = value['cadence'] or 'No confirmed repairable cadence'
                 self.info.set(f'{self.source.name}\n{float(value["fps"]):.3f} fps  ·  '
                               f'{seconds:.3f} s  ·  {len(value["times"])} frames\n{cadence}')
                 self.status.set(value['reason'] or 'Ready to repair at 24 fps.')

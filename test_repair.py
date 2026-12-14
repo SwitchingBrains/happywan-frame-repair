@@ -1,6 +1,6 @@
 import unittest
 
-from repair import detect
+from repair import detect, detect_motion_jumps
 
 
 class CadenceTests(unittest.TestCase):
@@ -36,6 +36,22 @@ class CadenceTests(unittest.TestCase):
         self.assertEqual(set(medium[2]) - set(low[2]), {2})
         self.assertEqual(set(high[2]) - set(medium[2]), {6})
         self.assertNotIn(10, high[2])
+
+    def test_motion_jumps_require_a_recurring_phase(self):
+        scores = [10.0] * 144
+        for frame in range(24, 145, 24):
+            scores[frame - 1] = 15.0
+        self.assertEqual(detect_motion_jumps(scores),
+                         (0, [24, 48, 72, 96, 120, 144], [24, 48, 72, 96, 120, 143]))
+        for frame in range(24, 121, 24):
+            scores[frame - 1] = 10.0
+        self.assertEqual(detect_motion_jumps(scores), (None, [], []))
+
+    def test_periodic_cut_sized_changes_are_not_repaired(self):
+        scores = [10.0] * 144
+        for frame in range(24, 145, 24):
+            scores[frame - 1] = 55.0
+        self.assertEqual(detect_motion_jumps(scores), (None, [], []))
 
     def test_terminal_hold_is_reported_but_not_repaired(self):
         scores = [0.05 if index % 4 == 2 else 1.0 for index in range(1, 47)]

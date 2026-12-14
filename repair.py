@@ -143,6 +143,33 @@ def detect(scores, strength='Medium'):
     return (slot + 1) % 4, observed, eligible
 
 
+EXPORT_QUALITIES = {'Standard': 16, 'High': 10}
+
+
+def detect_motion_jumps(scores):
+    """Find a recurring oversized change on a single phase at 24 fps."""
+    period = 24
+    votes = [[] for _ in range(period)]
+    for i in range(2, len(scores)):
+        nearby = scores[i - 2:i] + scores[i + 1:i + 3]
+        baseline = statistics.median(nearby)
+        # Exclude very quiet sections and extreme changes consistent with cuts.
+        if (baseline >= 2.0 and 1.24 * baseline <= scores[i] <= 1.95 * baseline
+                and scores[i] > 1.12 * max(nearby)):
+            frame = i + 1
+            votes[frame % period].append(frame)
+    phases = sorted(range(period), key=lambda phase: len(votes[phase]), reverse=True)
+    phase = phases[0]
+    observed = votes[phase]
+    opportunities = len(range(phase or period, len(scores) + 1, period))
+    if (len(observed) < max(4, 0.8 * opportunities)
+            or len(observed) < 2 * len(votes[phases[1]])):
+        return None, [], []
+    # At the last frame, interpolate the preceding frame using the last one
+    # as the right endpoint so the full original timestamp grid is retained.
+    return phase, observed, [min(frame, len(scores) - 1) for frame in observed]
+
+
 def source_fingerprint(path):
     stat = path.stat()
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
@@ -154,7 +181,7 @@ def analyse(runner, path, progress=lambda _: None):
     timebase = Fraction(video['time_base'])
     fps = Fraction(video.get('avg_frame_rate', '0/1').replace('0/0', '0/1'))
     result = dict(video=video, audio=audio, times=times, fps=fps, phase=None,
-                  observed=[], eligible=[], choices={}, reason='', fingerprint=fingerprint)
+                  observed=[], eligible=[], choices={}, cadence='', reason='', fingerprint=fingerprint)
     width, height = video['width'], video['height']
     if fps != 24 or any(abs((b - a) * timebase - Fraction(1, 24)) > timebase
                         for a, b in zip(times, times[1:])):
@@ -186,9 +213,16 @@ def analyse(runner, path, progress=lambda _: None):
     if source_fingerprint(path) != fingerprint:
         raise ValueError('The source changed during analysis. Load it again.')
     result['choices'] = {strength: detect(scores, strength) for strength in STRENGTHS}
+    if any(choice[2] for choice in result['choices'].values()):
+        result['cadence'] = 'One-in-four repeat cadence detected'
+    else:
+        jumps = detect_motion_jumps(scores)
+        if jumps[2]:
+            result['cadence'] = 'Once-per-second motion jumps detected'
+            result['choices'] = dict.fromkeys(STRENGTHS, jumps)
+        else:
+            result['reason'] = 'No clear repeat or motion-jump cadence was found.'
     result['phase'], result['observed'], result['eligible'] = result['choices']['Medium']
-    if not any(choice[2] for choice in result['choices'].values()):
-        result['reason'] = 'No clear, repairable one-in-four repeat cadence was found.'
     return result
 
 
@@ -208,7 +242,7 @@ def midpoint(runner, before, after, width, height):
     return frame
 
 
-def repair(runner, source, target, result, progress=lambda _: None, temp=None):
+def repair(runner, source, target, result, progress=lambda _: None, temp=None, *, crf=16):
     if not result['eligible']:
         raise ValueError('There are no frames eligible for repair.')
     if target.exists():
@@ -228,7 +262,7 @@ def repair(runner, source, target, result, progress=lambda _: None, temp=None):
                   '-pixel_format', 'yuv420p', '-video_size', f'{width}x{height}',
                   '-framerate', '24', '-i', 'pipe:0', '-vf',
                   f"setsar={sar.replace(':', '/')}:max=65535",
-                  '-c:v', 'libx264', '-crf', '16', '-preset', 'fast']
+                  '-c:v', 'libx264', '-crf', str(crf), '-preset', 'fast']
         for field in ('color_range', 'color_space', 'color_transfer', 'color_primaries'):
             if video.get(field) not in (None, 'unknown', 'reserved'):
                 flag = dict(color_space='colorspace', color_transfer='color_trc').get(field, field)
@@ -312,12 +346,15 @@ if __name__ == '__main__':
     parser.add_argument('source', type=Path)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--strength', choices=STRENGTHS, default='Medium')
+    parser.add_argument('--crf', type=int, choices=range(52), default=16,
+                        metavar='0–51', help='H.264 output quality (default: 16)')
     cli = parser.parse_args()
     runner = Runner()
     result = analyse(runner, cli.source)
     if result['choices']:
         result['phase'], result['observed'], result['eligible'] = result['choices'][cli.strength]
     print(f"{len(result['times'])} frames at {result['fps']} fps")
+    print(result['cadence'] or result['reason'])
     print(f"Detected {result['observed']}\nEligible {result['eligible']}")
     if cli.output:
-        repair(runner, cli.source, cli.output, result)
+        repair(runner, cli.source, cli.output, result, crf=cli.crf)
