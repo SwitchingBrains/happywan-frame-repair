@@ -4,18 +4,18 @@ HappyWan Frame Repair reduces playback stutter in 24 fps HappyWan videos by repl
 
 ## Download
 
-| Platform | Download |
-| --- | --- |
-| Windows x64 | [Portable EXE](https://github.com/SwitchingBrains/happywan-frame-repair/releases/download/v1.2/HappyWanFrameRepair-v1.2.exe) |
-| macOS Apple Silicon | [App ZIP](https://github.com/SwitchingBrains/happywan-frame-repair/releases/download/v1.2/HappyWanFrameRepair-macOS-arm64.zip) |
+Get the current builds from **[Latest release](https://github.com/SwitchingBrains/happywan-frame-repair/releases/latest)**.
 
-The Windows EXE runs directly. On Mac, unzip the archive and open the app. The Mac build has an ad-hoc signature and has not been notarized by Apple. Both bundles include FFmpeg and the required runtime. See the [release page](https://github.com/SwitchingBrains/happywan-frame-repair/releases/tag/v1.2) for build sources and checksums.
+- **Windows x64:** Choose the `HappyWanFrameRepair-v*.exe`.
+- **macOS Apple Silicon:** Choose `HappyWanFrameRepair-macOS-arm64.zip`.
+
+The Windows EXE runs directly. On Mac, unzip the archive and open the app. The Mac build has an ad-hoc signature and has not been notarized by Apple. Both bundles include FFmpeg and the required runtime. See the [release page](https://github.com/SwitchingBrains/happywan-frame-repair/releases/latest) for build sources and checksums.
 
 ## Before and after
 
 [Watch or download the six-second canal comparison](https://github.com/SwitchingBrains/happywan-frame-repair/blob/main/examples/canal-before-after.mp4). The original is on the left and the repaired clip is on the right. Watch the café windows around the one- and five-second marks. The Windows test build replaced six of 145 frames while preserving the original 24 fps timeline and audio.
 
-This example uses the motion-jump detector in the current source. The v1.2 downloads above include the one-in-four repeat repair.
+This example uses the motion-jump detector available in v1.3 and later.
 
 ## Repair a clip
 
@@ -35,7 +35,7 @@ python package.py --python python-3.12.10-embed-amd64.zip --tcl extracted-tcltk 
 
 **Alternative Windows build.** The Windows GitHub Actions workflow and `build.ps1` use PyInstaller. This is a separate build route from the published Go-launcher EXE.
 
-**Apple Silicon build.** The [Mac source ZIP](https://github.com/SwitchingBrains/happywan-frame-repair/releases/download/v1.2/HappyWanFrameRepair-macOS-build-source.zip) contains the source and GitHub Actions workflow for the published app. The workflow builds FFmpeg and x264, packages the app with PyInstaller, and runs an automated launch and export test on an M1 runner. See [verification](VERIFICATION.md) and [third-party components](THIRD-PARTY.md).
+**Apple Silicon build.** The [Mac source ZIP](https://github.com/SwitchingBrains/happywan-frame-repair/releases/latest/download/HappyWanFrameRepair-macOS-build-source.zip) contains the source and GitHub Actions workflow for the published app. The workflow builds FFmpeg and x264, packages the app with PyInstaller, and runs an automated launch and export test on an M1 runner. See [verification](VERIFICATION.md) and [third-party components](THIRD-PARTY.md).
 
 ## Credit and license
 
