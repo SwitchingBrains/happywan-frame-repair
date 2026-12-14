@@ -1,0 +1,41 @@
+name: Update v1.2 release documentation
+
+on:
+  push:
+    branches: [macos-arm64-release]
+    paths: [.github/workflows/release-v1-2-documentation.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Record Windows FFmpeg source and clarify downloads
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/74e4393595 -o ffmpeg-9.1-windows-upstream-source.tar.gz
+          tar -tzf ffmpeg-9.1-windows-upstream-source.tar.gz > /dev/null
+          gh release upload v1.2 ffmpeg-9.1-windows-upstream-source.tar.gz --repo "$GITHUB_REPOSITORY"
+          cat > notes.md <<'NOTES'
+          HappyWan Frame Repair reduces playback stutter in 24 fps HappyWan clips by replacing repeated or weak-motion frames with motion-interpolated ones. It keeps the original frame count, runtime, and audio timing.
+          
+          ## Download the app
+          
+          - [Windows x64 portable EXE](https://github.com/SwitchingBrains/happywan-frame-repair/releases/download/v1.2/HappyWanFrameRepair-v1.2.exe)
+          - [Apple Silicon Mac app ZIP](https://github.com/SwitchingBrains/happywan-frame-repair/releases/download/v1.2/HappyWanFrameRepair-macOS-arm64.zip)
+          
+          FFmpeg is bundled. On Windows, open the EXE. On Mac, unzip and open the app. The Mac app has been smoke-tested on an M1 runner and has not been notarized by Apple.
+          
+          Drop in a HappyWan MP4 and start with **Medium**. Click **Repair at 24 fps**. The output saves beside the original unless you choose another folder. Higher strength can cause artifacts in fast motion.
+          
+          ## Build sources and verification
+          
+          The other assets are for rebuilding or verifying the app. The Windows package uses Gyan FFmpeg 9.1 Essentials. The Mac package uses FFmpeg 7.1.1 and the separately listed x264 source. The Windows FFmpeg archive identifies the FFmpeg revision from Gyan's release, and the [third-party notes](https://github.com/SwitchingBrains/happywan-frame-repair/blob/main/THIRD-PARTY.md) explain the bundled components and source provenance.
+          
+          Developed by Switching Brains with ChatGPT assistance. The original project code and documentation are dedicated under [CC0 1.0](https://github.com/SwitchingBrains/happywan-frame-repair/blob/main/LICENSE).
+          NOTES
+          gh release edit v1.2 --notes-file notes.md --repo "$GITHUB_REPOSITORY"
