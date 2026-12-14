@@ -1,44 +1,38 @@
 # HappyWan Frame Repair
 
-Drop a HappyWan MP4 on the Windows app or choose **Browse**. The app scans for
-a repeating one-in-four hold in 24.000 fps footage. If it finds one, choose **Low**, **Medium**, or **High** and check the number of frames selected for replacement. **Medium** is the default and uses the original v1 thresholds. Low selects clearer dips in motion and High also includes less pronounced dips. Strong near-duplicates can qualify at all three settings. Choose **Repair at 24 fps** to save a new MP4 next to the original without a save dialog. Use **Change folder…** to send that clip’s export elsewhere. Higher repair strength can reduce picture quality, especially in fast motion. Import that file into your existing
-24 fps Premiere sequence.
+HappyWan Frame Repair reduces playback stutter in 24 fps HappyWan videos by replacing repeated or weak-motion frames with motion-interpolated ones. The repaired MP4 keeps the source frame count, runtime, and audio timing.
 
-The app synthesizes only the detected repeated slots with FFmpeg's
-motion-compensated midpoint interpolation. The original source is read-only.
-Exports keep the timestamp grid and audio timing. The current detector
-supports even-dimension, 8-bit 4:2:0 files. Cut detection uses a conservative
-brightness-change heuristic, so review repairs near cuts or occlusion.
+## Download
 
-## Run
+| Platform | Download |
+| --- | --- |
+| Windows x64 | [Portable EXE](https://github.com/SwitchingBrains/happywan-frame-repair/releases/download/v1.2/HappyWanFrameRepair-v1.2.exe) |
+| macOS Apple Silicon | [App ZIP](https://github.com/SwitchingBrains/happywan-frame-repair/releases/download/v1.2/HappyWanFrameRepair-macOS-arm64.zip) |
 
-Double-click `HappyWanFrameRepair.exe` on Windows x64. No installation,
-internet connection, or separate runtime is needed. The executable unpacks
-its bundled tools into Windows TEMP while it runs and removes that folder
-on normal exit. Forced termination can leave temporary files.
+The Windows EXE runs directly. On Mac, unzip the archive and open the app. The Mac build has an ad-hoc signature and has not been notarized by Apple. Both bundles include FFmpeg and the required runtime. See the [release page](https://github.com/SwitchingBrains/happywan-frame-repair/releases/tag/v1.2) for build sources and checksums.
 
-The detector recognizes both near-identical frames and a sustained
-one-in-four pattern of weaker motion. Check the repaired clip in playback,
-especially around fast movement and cuts.
+## Repair a clip
 
-## Reproduce the portable build
+1. Drop a HappyWan MP4 onto the app or select it with **Browse**.
+2. Start with **Medium**. The app shows how many frames it selected for repair.
+3. Click **Repair at 24 fps**. The repaired file saves beside the source unless you choose another folder.
 
-Use Python 3 and Go 1.24 or later on the build machine. Supply the official
-CPython 3.12.10 Windows x64 embeddable ZIP, the matching CPython x64
-`tcltk.msi` extracted with its directory layout intact, and the Gyan
-FFmpeg 9.1 Essentials Windows x64 ZIP. Run:
+The detector supports constant 24 fps, even-dimension, 8-bit 4:2:0 footage with a clear one-in-four cadence. Higher strength can introduce smearing or warping in fast motion. Review the export around cuts and overlapping objects.
 
-```
+## Build from source
+
+**Published Windows EXE.** Use Python 3 and Go 1.24 or later. Download the [CPython 3.12.10 Windows x64 embeddable ZIP and matching Tcl/Tk MSI](https://www.python.org/ftp/python/3.12.10/) and the [Gyan FFmpeg 9.1 Essentials Windows x64 ZIP](https://github.com/GyanD/codexffmpeg/releases/tag/9.1). Extract the MSI with its directory structure intact, then run:
+
+```text
 python package.py --python python-3.12.10-embed-amd64.zip --tcl extracted-tcltk --ffmpeg ffmpeg-9.1-essentials_build.zip --output HappyWanFrameRepair.exe
 ```
 
-The Python and Tcl/Tk packages are available from the [CPython release
-directory](https://www.python.org/ftp/python/3.12.10/). The FFmpeg package is
-available from [Gyan](https://www.gyan.dev/ffmpeg/builds/). The Windows
-PyInstaller build script is an alternate build route.
+**Alternative Windows build.** The Windows GitHub Actions workflow and `build.ps1` use PyInstaller. This is a separate build route from the published Go-launcher EXE.
 
-## Test the processing code from source
+**Apple Silicon build.** The [Mac source ZIP](https://github.com/SwitchingBrains/happywan-frame-repair/releases/download/v1.2/HappyWanFrameRepair-macOS-build-source.zip) contains the source and GitHub Actions workflow for the published app. The workflow builds FFmpeg and x264, packages the app with PyInstaller, and runs an automated launch and export test on an M1 runner. See [verification](VERIFICATION.md) and [third-party components](THIRD-PARTY.md).
 
-With FFmpeg 7.1 or later and ffprobe on PATH, run
-`python repair.py input.mp4 --output output.mp4`. Omit the output option
-to analyse only. Run `python -m unittest -v` for the cadence tests.
+## Credit and license
+
+Developed by Switching Brains with ChatGPT assistance. We tested the repair on real HappyWan clips and verified the Apple Silicon build with an automated launch and export test.
+
+Switching Brains dedicates its original project code and documentation to the public domain under [CC0 1.0 Universal](LICENSE). Bundled dependencies retain their own licenses.
