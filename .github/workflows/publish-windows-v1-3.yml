@@ -1,0 +1,51 @@
+name: Publish tested Windows v1.3
+
+on:
+  push:
+    branches: [release-v1.3]
+    paths: [.github/workflows/publish-windows-v1-3.yml]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HappyWanFrameRepair-Windows-x64
+          path: release
+          github-token: ${{ github.token }}
+          run-id: 49313160955
+      - name: Publish the tested Windows binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v1.3 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exit 0
+          fi
+          curl --fail --location --retry 3 https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/74e4393595 -o release/ffmpeg-9.1-windows-upstream-source.tar.gz
+          (cd release && sha256sum ./* > SHA256SUMS.txt)
+          cat > notes.md <<'NOTES'
+          ## Download
+
+          - [Windows x64 v1.3 portable EXE](https://github.com/SwitchingBrains/happywan-frame-repair/releases/download/v1.3/HappyWanFrameRepair-v1.3.exe)
+          - [Apple Silicon Mac v1.2 ZIP](https://github.com/SwitchingBrains/happywan-frame-repair/releases/download/v1.2/HappyWanFrameRepair-macOS-arm64.zip)
+
+          Both apps bundle FFmpeg. Mac v1.3 is pending an Apple Silicon runner and smoke test.
+
+          ## What's new in Windows v1.3
+
+          - Repairs recurring once-per-second motion jumps as well as one-in-four near-repeats.
+          - Standard (CRF 16) and High (CRF 10) export quality options.
+          - Keeps the original 24 fps timing and audio. [Watch the six-second canal comparison](https://github.com/SwitchingBrains/happywan-frame-repair/blob/main/examples/canal-before-after.mp4).
+
+          The Windows build passed its automated export smoke test. See the [third-party notices](https://github.com/SwitchingBrains/happywan-frame-repair/blob/main/THIRD-PARTY.md) for bundled components and source provenance.
+          NOTES
+          if ! gh release create v1.3 release/* --target b9625d5922d95aa5198e527af47e3a6a254b6264 --title "HappyWan Frame Repair v1.3" --notes-file notes.md --latest --repo "$GITHUB_REPOSITORY"; then
+            gh release view v1.3 --repo "$GITHUB_REPOSITORY" >/dev/null
+          fi
