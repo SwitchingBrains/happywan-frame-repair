@@ -1,0 +1,71 @@
+name: Build and verify Apple Silicon app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos-arm64-release]
+    paths: [macos_app.py]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: arm64
+      - name: Build portable media tools
+        run: |
+          set -euxo pipefail
+          mkdir -p vendor/sources
+          prefix="$PWD/vendor"
+          curl -fL --retry 3 https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz -o vendor/sources/ffmpeg-7.1.1.tar.xz
+          x264rev=31e19f92f00c7003fa115047ce50978bc98c3a0d
+          curl -fL --retry 3 "https://code.videolan.org/videolan/x264/-/archive/$x264rev/x264-$x264rev.tar.gz" -o vendor/sources/x264.tar.gz
+          tar -xf vendor/sources/x264.tar.gz -C "$RUNNER_TEMP"
+          tar -xf vendor/sources/ffmpeg-7.1.1.tar.xz -C "$RUNNER_TEMP"
+          (
+            cd "$RUNNER_TEMP/x264-$x264rev"
+            ./configure --prefix="$prefix" --enable-static --disable-cli
+            make -j3
+            make install
+          )
+          (
+            cd "$RUNNER_TEMP/ffmpeg-7.1.1"
+            PKG_CONFIG_PATH="$prefix/lib/pkgconfig" ./configure --prefix="$prefix" --disable-ffplay --disable-doc --disable-debug --disable-autodetect --enable-gpl --enable-libx264
+            make -j3
+            make install
+            cp COPYING.GPLv2 "$prefix/FFmpeg-LICENSE.txt"
+          )
+      - name: Package application
+        run: |
+          set -euxo pipefail
+          python -m pip install PyInstaller==6.12.0 tkinterdnd2==0.4.3
+          python -m unittest -v
+          python -m PyInstaller --clean --noconfirm --windowed --onedir \
+            --target-arch arm64 --name HappyWanFrameRepair \
+            --osx-bundle-identifier com.switchingbrains.happywanframerepair \
+            --collect-data tkinterdnd2 \
+            --add-binary "vendor/bin/ffmpeg:." --add-binary "vendor/bin/ffprobe:." \
+            --add-data "vendor/FFmpeg-LICENSE.txt:." --add-data "THIRD-PARTY.md:." macos_app.py
+          codesign --verify --deep --strict dist/HappyWanFrameRepair.app
+      - name: Smoke-test packaged app
+        run: dist/HappyWanFrameRepair.app/Contents/MacOS/HappyWanFrameRepair --smoke-test
+      - name: Archive release files
+        run: |
+          mkdir -p release
+          ditto -c -k --sequesterRsrc --keepParent dist/HappyWanFrameRepair.app release/HappyWanFrameRepair-macOS-arm64.zip
+          cp vendor/sources/* release/
+          (cd release && shasum -a 256 ./* > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HappyWanFrameRepair-macOS-arm64
+          path: release/
+          if-no-files-found: error
