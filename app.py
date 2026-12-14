@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import queue
 import sys
+import subprocess
 import threading
 import tkinter as tk
 from tkinter import filedialog, ttk
@@ -62,6 +63,16 @@ def install_drop(root, receive):
         user.SetWindowLongPtrW(hwnd, -4, original)
 
     return uninstall
+
+
+def make_runner():
+    base = getattr(sys, '_MEIPASS', None)
+    if base is None and (Path(__file__).parent / 'ffmpeg.exe').is_file():
+        base = Path(__file__).resolve().parent
+    if base is None:
+        return Runner()
+    suffix = '.exe' if os.name == 'nt' else ''
+    return Runner(str(Path(base) / f'ffmpeg{suffix}'), str(Path(base) / f'ffprobe{suffix}'))
 
 
 class App:
@@ -143,7 +154,7 @@ class App:
             self.selection.set(f'{len(eligible):,} of {len(self.result["times"]):,} frames will be replaced')
         self.fix.configure(state='normal' if not busy and eligible else 'disabled')
         self.folder.configure(state='normal' if self.export and not busy and
-                              os.name == 'nt' else 'disabled')
+                              (os.name == 'nt' or sys.platform == 'darwin') else 'disabled')
 
     def choose(self):
         path = filedialog.askopenfilename(filetypes=[('MP4 video', '*.mp4')])
@@ -195,11 +206,7 @@ class App:
         self.start('repair', export)
 
     def start(self, action, work):
-        base = getattr(sys, '_MEIPASS', None)
-        if base is None and (Path(__file__).parent / 'ffmpeg.exe').is_file():
-            base = Path(__file__).resolve().parent
-        self.runner = (Runner(str(Path(base) / 'ffmpeg.exe'), str(Path(base) / 'ffprobe.exe'))
-                       if base else Runner())
+        self.runner = make_runner()
         runner = self.runner
         self.bar.configure(value=0)
         self.status.set('Analysing cadence…' if action == 'analyse' else 'Interpolating frames…')
@@ -246,7 +253,10 @@ class App:
         self.root.after(60, self.poll)
 
     def open_folder(self):
-        os.startfile(str(self.export.parent))
+        if sys.platform == 'darwin':
+            subprocess.Popen(['/usr/bin/open', str(self.export.parent)])
+        else:
+            os.startfile(str(self.export.parent))
 
     def cancel(self):
         if self.runner:
